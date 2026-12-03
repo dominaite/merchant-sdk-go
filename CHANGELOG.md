@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.8.0 (unreleased)
+
+### Added
+
+- Register payments (terminal payments): `CreateTerminalPayment`, `GetTerminalPayment` and
+  `WaitForTerminalPayment`. They need a register key with the `terminal-payments` scope.
+  `WaitForTerminalPayment` reads with the 25 second long poll until the status is final, and
+  returns on every final status, `unknown` included. `unknown` means the card may be charged: do
+  not charge again, read the payment again later. An answer with no `status` or no `id` is an
+  `*APIError`. Options: `WithTerminalPaymentWaitSeconds` and `WithTerminalPaymentGiveUpAfter`.
+- `TerminalPaymentStatuses`, `TerminalPaymentFinalStatuses`, `IsTerminalPaymentFinal`,
+  `TerminalPaymentErrorCodes`, `*TerminalPaymentError` and the `TerminalPaymentError*` and
+  `TerminalPaymentStatus*` constants. The statuses are separate from the checkout statuses. Do
+  not use `IsPaid` or `IsTerminal` for a terminal payment (`cancelled` is in both lists): use
+  `IsTerminalPaymentFinal`.
+- `WebhookData.TerminalPayment` on the `payment.succeeded` and `payment.failed` webhook data.
+- A 403 `TERMINAL_PAYMENTS_NOT_ENABLED` is an `*AuthError` with a message that says where to
+  switch terminal payments on.
+- `examples/terminal-payment`.
+
+### Changed
+
+- Docs only: a terminal key refunds the terminal sales its own terminal payments started
+  (through `Transaction.ID`), and `PAYMENT_NOT_FOUND` on a refund means no payment of the kind
+  your key refunds. The old text said a payment made on a terminal cannot be refunded.
+
 ## 0.7.0
 
 ### Breaking

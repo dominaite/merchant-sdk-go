@@ -379,6 +379,9 @@ func IsPaid(status string) bool {
 // Everything else is still open and worth polling, including pending,
 // processing, requires_capture, disputed and any status this SDK does not
 // recognise: a value the API adds later must never close a live order.
+//
+// For a terminal payment (register payment) use IsTerminalPaymentFinal
+// instead: its statuses are a separate list.
 func IsTerminal(status string) bool {
 	switch status {
 	case StatusSucceeded, StatusFailed, StatusCancelled, StatusAbandoned, StatusRefunded, StatusPartiallyRefunded:
@@ -1029,8 +1032,27 @@ type WebhookData struct {
 	// set too, with the agreement's values.
 	Agreement *AgreementWebhookData `json:"-"`
 
+	// TerminalPayment is set on payment.succeeded and payment.failed of a sale
+	// taken on a terminal that you started with CreateTerminalPayment: which
+	// terminal payment it was. nil on every other event, and nil when the
+	// object does not fit WebhookTerminalPayment; read Raw then. Check it
+	// before you read it.
+	TerminalPayment *WebhookTerminalPayment `json:"-"`
+
 	// Raw is the unparsed data object, for fields not modelled above.
 	Raw json.RawMessage `json:"-"`
+}
+
+// WebhookTerminalPayment is the terminalPayment object of a payment.* event.
+type WebhookTerminalPayment struct {
+	// ID is the same id as on the terminal payment's read.
+	ID string `json:"id"`
+	// Reference is the reference your register sent with the terminal payment.
+	// Empty (null on the wire) when it sent none.
+	Reference string `json:"reference"`
+	// TerminalReference is TP and 16 characters: the invoice number the
+	// terminal used for the sale.
+	TerminalReference string `json:"terminalReference"`
 }
 
 // UnmarshalJSON reads the data object of any event type. The paymentMethod

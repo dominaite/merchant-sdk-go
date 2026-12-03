@@ -61,12 +61,22 @@ first, so ask us: contact Dominaite support. The dashboard has no switch for the
 - **[Verify-only sessions](#verify-only-sessions).** Without the switch, `CreateCheckoutSession`
   with `VerifyOnly` answers 403 `VERIFY_ONLY_NOT_ENABLED`.
 - **[Card fields](#card-fields).** We enable card fields per merchant on request.
+- **[Terminal payments](#register-payments-terminal-payments).** An Owner or Admin of your
+  account switches them on per location, in the location's settings. Without it,
+  `CreateTerminalPayment` answers 403 `TERMINAL_PAYMENTS_NOT_ENABLED`, returned as an `*AuthError`.
 
 `ListTransactions` and the webhook endpoint routes need a reporting key: a second key next to your
 payments key. It holds the `transactions:read` or the `webhooks:manage` scope. A payments key
 always gets HTTP 403 `INSUFFICIENT_SCOPE` on these routes. The reporting key is for your whole
 account. It cannot be bound to a storefront. If your dashboard has no reporting key section, ask
 us for the key.
+
+A register key (a terminal key) holds the `terminal-payments` scope alone. It calls
+`CreateTerminalPayment`, `GetTerminalPayment` and `WaitForTerminalPayment`, plus `Ping`,
+`GetIntegrationContract` and the three refund methods (`CreateRefund`, `GetRefund` and
+`ListRefunds`). Every other route answers it 403
+`INSUFFICIENT_SCOPE`, and a payments key gets the same 403 on the terminal payment routes. See
+[Register payments](#register-payments-terminal-payments).
 
 ## Quickstart (zero to a paid order)
 
@@ -430,6 +440,11 @@ payload: `ID`, `PlanID`, `Status`, `PreviousStatus`, the amount and interval, `N
 `ActivatedAt`, `CancelledAt`, `Version` and `Sequence`. Both keep their own `Raw`. A null on the
 wire reads as an empty string or a nil pointer.
 
+On a payment taken on a terminal that you started with `CreateTerminalPayment`,
+`payment.succeeded` and `payment.failed` carry `Data.TerminalPayment` (`ID`, `TerminalReference`
+and `Reference`, empty when you sent none). It is `nil` on every other event, so check it before
+you read it. Data that does not fit leaves it `nil` and stays on `Data.Raw`.
+
 `DeclineClass` is one of `DeclineClasses` on `payment.failed`, `verification.failed`,
 `charge.failed` and `charge.retrying`. It can be empty, for example when nobody declined the
 payment. An empty class is not `hard`. `VerifyOnly` is true on every event of a verify-only
@@ -737,11 +752,15 @@ comes back as a `*RefusalError` (`ALREADY_PROCESSED`, `PRIOR_ATTEMPT_FAILED`,
 
 The client retries a failed call on its own, with your key on every attempt. One policy covers
 every read (GET) and every POST that carries an idempotency key: sessions, charges, refunds,
-plans and agreements.
+terminal payments, plans and agreements.
 
 - **What is retried:** a `*TransportError` (a network failure, a timeout or a 5xx, including
   `MERCHANT_API_UNAVAILABLE` and `INTERNAL_ERROR`) and `PAYMENT_PROCESSING_UNAVAILABLE`, both
   the 503 and the HTTP 200 session refusal. After the last attempt you get the last error back.
+- **Terminal payments:** a create is retried only with the same key and body. A 503
+  `IDENTITY_UNAVAILABLE` is the route's own answer (the request was cancelled and a retry needs a
+  new key), so it is not retried. A 503 `SERVICE_UNAVAILABLE` is retried with the same key. A 409
+  such as `TERMINAL_BUSY` is never retried by the client.
 - **What is not retried:** a 429 (`*RateLimitError`, with `RetryAfterSeconds` kept for you), any
   4xx, any other refusal, `CHARGE_OUTCOME_UNKNOWN`, `CHARGE_FAILED` and the charge route's 503
   `PAYMENT_METHOD_CHARGES_DISABLED`. They will not change on a retry, and retrying into a full
@@ -1096,7 +1115,7 @@ A field the API refused is a 400 `*APIError`, and `Raw` carries `error.validatio
 
 ## Refunds
 
-`CreateRefund` refunds a card-not-present payment of your own account, in full or in part.
+`CreateRefund` refunds a payment of your own account, in full or in part. With a payments key,
 `transactionID` is the id `CreateCheckoutSession` or `ChargePaymentMethod` returned. The amount
 is in minor units of the payment's currency, so convert with `ToMinorUnits` (HUF has 0
 decimals):
@@ -1111,8 +1130,13 @@ refund, err := client.CreateRefund(ctx, transactionID, dominaite.CreateRefundPar
 // refund.RefundID == "re_...", refund.Status == dominaite.RefundStatusPending
 ```
 
-`CreateRefund` on a card-present payment (made on a terminal) answers 404 `PAYMENT_NOT_FOUND`.
-Whoever holds the payments key can refund up to the paid amount, so keep the key on your server.
+A payments key refunds online (card-not-present) payments. A terminal key refunds a sale you
+started with `CreateTerminalPayment`: pass `Transaction.ID` of the terminal payment as
+`transactionID`. Each key gets 404 `PAYMENT_NOT_FOUND` for a payment of the other kind: a
+payments key for a terminal sale, a terminal key for an online payment. Until
+`GetTerminalPayment` shows `Transaction`, the refund of a terminal sale answers the same 404. A
+key bound to one location refunds only the sales of its location. Whoever holds a key can refund
+up to the paid amount of the payments that key sees, so keep the key on your server.
 
 `IdempotencyKey` is required and signed, exactly as on a charge. Derive it from your return or
 credit-note id: the same key always answers the same refund and never refunds twice, so on a
@@ -1167,7 +1191,7 @@ constants) and `Retryable`:
 
 | Code | HTTP | Meaning | Retryable |
 |---|---|---|---|
-| `PAYMENT_NOT_FOUND` | 404 | No card-not-present payment with this id under your account. | no |
+| `PAYMENT_NOT_FOUND` | 404 | No payment of the kind your key refunds with this id under your account: a payments key sees online payments only, a terminal key sees terminal sales only (and only once the terminal payment shows `Transaction`). | no |
 | `REFUND_NOT_FOUND` | 404 | `GetRefund` only: not picked up yet right after the 202. Poll for up to 60 seconds. | yes |
 | `PAYMENT_NOT_REFUNDABLE` | 422 | Not paid, already fully refunded, or everything left is already being refunded. Nothing queued, key not burnt. | no |
 | `REFUND_AMOUNT_EXCEEDED` | 422 | More than what is left to refund; the message names the amount left. Nothing queued, key not burnt. | no |
@@ -1177,6 +1201,131 @@ constants) and `Retryable`:
 
 A 5xx means nothing was queued: it is a `*TransportError`, retry with the **same** key.
 Authentication (401/403) and rate limiting (429) keep their generic errors.
+
+## Register payments (terminal payments)
+
+Your register can ask one of your card terminals to take a card payment. The register creates the
+request, the Dominaite POS app on the terminal takes it, and the customer pays on the terminal.
+These calls need a register key (a terminal key) with the `terminal-payments` scope. That key can
+call only the terminal payment calls, plus `Ping`, `GetIntegrationContract` and the three refund
+methods (see [Refunds](#refunds)). A payments key gets 403 `INSUFFICIENT_SCOPE` on the terminal
+payment calls.
+
+```sh
+export DOMINAITE_TERMINAL_KEY_ID=dmk_...
+export DOMINAITE_TERMINAL_SECRET=dms_...
+export DOMINAITE_BASE_URL=https://api.staging.dominaite.com/payments
+```
+
+```go
+client, err := dominaite.New(
+	os.Getenv("DOMINAITE_TERMINAL_KEY_ID"),
+	os.Getenv("DOMINAITE_TERMINAL_SECRET"),
+	dominaite.WithBaseURL(os.Getenv("DOMINAITE_BASE_URL")),
+)
+
+key, err := dominaite.OrderIdempotencyKey("terminal", "receipt-1042", 10100, "EUR")
+payment, err := client.CreateTerminalPayment(ctx, dominaite.CreateTerminalPaymentParams{
+	TID:            "T0001234",     // the TID you see on the terminal
+	Amount:         10100,          // minor units: 101.00 EUR
+	Currency:       "EUR",
+	Reference:      "receipt-1042", // optional, your own reference
+	IdempotencyKey: key,
+})
+if err != nil {
+	var paymentErr *dominaite.TerminalPaymentError
+	if errors.As(err, &paymentErr) && paymentErr.ErrorCode == dominaite.TerminalPaymentErrorBusy {
+		// Another request is on this terminal. Retry with the SAME key once it ended.
+	}
+	return err
+}
+
+// Reads again and again (25 second long polls) until the status is final.
+result, err := client.WaitForTerminalPayment(ctx, payment.ID)
+if err != nil {
+	return err // not a verdict on the payment: read it again, never start a second one
+}
+switch result.Status {
+case dominaite.TerminalPaymentStatusApproved:
+	// Paid. result.Result can have the card scheme and the masked card number.
+	// result.Transaction is the payment record. It can arrive later than the status:
+	// read the payment again with GetTerminalPayment.
+case dominaite.TerminalPaymentStatusDeclined, // the terminal reported no charge
+	dominaite.TerminalPaymentStatusExpired,   // no app took the request within 90 seconds
+	dominaite.TerminalPaymentStatusCancelled: // no app took the request, and none can take it now
+	// Read result.Transaction before you take another payment: a payment record that
+	// shows a charge wins. A new attempt needs a NEW idempotency key.
+case dominaite.TerminalPaymentStatusUnknown:
+	// The terminal may have charged the card. Do NOT charge again by any other way.
+	// Read the payment again later with GetTerminalPayment.
+default:
+	// The time limit passed first, or a status this SDK does not know: not final.
+}
+```
+
+The three calls:
+
+- `CreateTerminalPayment(ctx, params)` returns the new payment in status `pending` (HTTP 201). The
+  `Idempotency-Key` is required and signed. Derive it from your sale, never per attempt. The same
+  key with the same body answers the same payment (HTTP 200) and never starts a second one, so
+  the client sends this call again after a network failure or a 5xx, except `IDENTITY_UNAVAILABLE`
+  (503): that is the route's own answer, it is never sent again, and a new attempt needs a new
+  key. A new key always starts a new payment. `Amount` is minor
+  units, like a checkout session.
+- `GetTerminalPayment(ctx, id, dominaite.WithTerminalPaymentWaitSeconds(n))` reads one payment. `n` is a whole
+  number from 0 to 25: the answer is held until the status is final, or until the wait ends.
+  Without the option the answer is immediate. A call with `WithTerminalPaymentWaitSeconds` is not cut by
+  `WithTimeout`: it waits at least `n` seconds plus 10 seconds, for that call only. A context
+  deadline still ends it. Only a read carries `Transaction`, the linked payment record
+  (`Transaction.ID` is the `Data.TransactionID` of the `payment.*` webhooks).
+- `WaitForTerminalPayment(ctx, id, dominaite.WithTerminalPaymentGiveUpAfter(d))` reads with the 25 second long
+  poll until the status is final. The default limit is 400 seconds: the terminal app has 90
+  seconds to take the request and 300 seconds for the result. The limit is checked between reads,
+  so one read can run past it: a long poll holds up to 25 seconds, and the client's retries on a
+  network error or a 5xx add more. If the limit passes first, it returns the last payment it
+  read, and that status is not final. A cancelled context also ends the wait, with a
+  `*TransportError` that wraps the context error. An error returned here does not mean the
+  payment failed: read the payment again, and never start a second one for the sale.
+
+`Status` is one of `TerminalPaymentStatuses`: `pending`, `claimed`, or one of
+`TerminalPaymentFinalStatuses`: `approved`, `declined`, `unknown`, `cancelled`, `expired`. A final
+status is a result, not an error, and the wait helper never fails for one. The status is open: a
+value this SDK does not know comes back as sent, and counts as not final. These statuses are
+separate from the checkout statuses. Do not use `IsPaid` or `IsTerminal` for a terminal payment
+(`cancelled` is a status in both lists, with another meaning): use `IsTerminalPaymentFinal`.
+
+Fields the API leaves out read as empty: `Reference`, `ClaimedAt` and `CompletedAt` are empty
+strings, and `Result` and `Transaction` are `nil`. `Result` is an empty struct, not `nil`, on an
+`unknown` the terminal never reported. `Raw` holds the unparsed payment.
+
+**`unknown` ends the wait, not the question about the money.** The terminal may have charged the
+card and we do not know yet. Do not charge the customer again by any other way (another request,
+another terminal, cash) until you know. Read the payment again later: it can still move to
+`approved` or `declined`. `declined`, `expired` and `cancelled` say the terminal reported no
+charge or no app took the request. They do not prove the card was not charged: if `Transaction`
+shows a charge, the payment record wins.
+
+When a route refuses the request, the SDK returns a `*TerminalPaymentError` with `ErrorCode` (the
+`TerminalPaymentError*` constants, listed in `TerminalPaymentErrorCodes`), `HTTPStatus` and
+`Retryable`:
+
+| `ErrorCode` | HTTP | What to do |
+|---|---|---|
+| `TERMINAL_BUSY` | 409 | Another request on this terminal is pending or claimed. Read your own earlier attempt, or retry with the **same** key once it ended, for at most 390 seconds. `Retryable` is true. |
+| `TERMINAL_NOT_FOUND` | 404 | No terminal of yours with this TID, or at another location than your key. |
+| `TERMINAL_NOT_IN_POS_MODE` | 409 | The terminal does not take payments from the Dominaite POS app. |
+| `TERMINAL_PAYMENT_CURRENCY_MISMATCH` | 422 | The currency is not the one the terminal takes. |
+| `TERMINAL_PAYMENT_NO_DEVICE`, `TERMINAL_PAYMENT_MULTIPLE_DEVICES`, `TERMINAL_PAYMENT_DEVICE_OFFLINE` | 409 | The app cannot take the request. It was created and cancelled. Fix the cause, then use a **new** key. |
+| `IDENTITY_UNAVAILABLE` | 503 | The terminal could not be reached. The request was cancelled. Use a **new** key. The client does not retry it. |
+| `TERMINAL_PAYMENT_NOT_FOUND` | 404 | Read only: no payment with this id under your account. |
+| `INVALID_CURRENCY` | 400 | The currency is not an ISO 4217 code we know. |
+| `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_REUSED` | 400, 422 | The key was missing or too long, or it was first used for another tid, amount, currency or reference. |
+
+These codes arrive as other errors. An `*AuthError` carries the 403 codes
+`TERMINAL_PAYMENTS_NOT_ENABLED` (an Owner or Admin switches terminal payments on in the
+location's settings) and `INSUFFICIENT_SCOPE`. A 503 `SERVICE_UNAVAILABLE` is a `*TransportError`
+that the client retries with the same key. While terminal payments are off for the platform, the
+create answers a plain `*APIError` 404.
 
 ## Status polling (fallback, and the reconciliation sweep)
 
@@ -1329,7 +1478,8 @@ For the specific kind, use `errors.As` with the concrete pointer type:
 | `*ChargeError` | `ChargePaymentMethod` answered 404, 409, 422, 502 or 503 with a charge code; `ErrorCode`, `HTTPStatus`, and `Charge`/`TransactionID` when the gateway attached the charge row. | Branch on `ErrorCode`; see [Stored payment methods](#stored-payment-methods-recurring). `CHARGE_OUTCOME_UNKNOWN`: poll `TransactionID`, never retry under a new key. |
 | `*RevokeError` | `RevokePaymentMethod` answered 502 (`UPSTREAM_CONTRACT_ERROR`) or 503 (`MERCHANT_API_UNAVAILABLE`). Nothing changed. | 503: retry later. 502: contact support with the id. |
 | `*RefundError` | `CreateRefund` or `GetRefund` answered 400, 404, 409 or 422 with a code; `ErrorCode`, `HTTPStatus` and `Retryable`. A failed refund is not an error: it is a `Refund` with `Status` `failed`. | Branch on `ErrorCode`; see [Refunds](#refunds). Retry with the same key only when `Retryable`. |
-| `*AuthError` | 401 or 403, on `HTTPStatus`. 401: `ErrorCode` is `INVALID_API_KEY`, `INVALID_SIGNATURE`, `TIMESTAMP_OUT_OF_RANGE`, or `IP_NOT_ALLOWED`. 403: the request was signed correctly, but the key may not do this. `ErrorCode` is `INSUFFICIENT_SCOPE` (the key does not hold the scope of the route) or `VERIFY_ONLY_NOT_ENABLED`. | 401: fix the key id, secret, server clock, or allowlist. 403 `INSUFFICIENT_SCOPE`: use a key that holds the scope. 403 `VERIFY_ONLY_NOT_ENABLED`: we switch it on for your account. Never retry-loop. |
+| `*TerminalPaymentError` | A terminal payment route answered with a code of `TerminalPaymentErrorCodes`; `ErrorCode`, `HTTPStatus` and `Retryable` (true for `TERMINAL_BUSY`). | Branch on `ErrorCode`; see [Register payments](#register-payments-terminal-payments). |
+| `*AuthError` | 401 or 403, on `HTTPStatus`. 401: `ErrorCode` is `INVALID_API_KEY`, `INVALID_SIGNATURE`, `TIMESTAMP_OUT_OF_RANGE`, or `IP_NOT_ALLOWED`. 403: the request was signed correctly, but the key may not do this. `ErrorCode` is `INSUFFICIENT_SCOPE` (the key does not hold the scope of the route), `VERIFY_ONLY_NOT_ENABLED` or `TERMINAL_PAYMENTS_NOT_ENABLED`. | 401: fix the key id, secret, server clock, or allowlist. 403 `INSUFFICIENT_SCOPE`: use a key that holds the scope. 403 `VERIFY_ONLY_NOT_ENABLED`: we switch it on for your account. 403 `TERMINAL_PAYMENTS_NOT_ENABLED`: an Owner or Admin of your account switches terminal payments on in the location's settings. Never retry-loop. |
 | `*RateLimitError` | 429. `ErrorCode` is `RATE_LIMIT_EXCEEDED`, or on a charge `CHARGE_VELOCITY_EXCEEDED` or `CHARGE_DECLINE_RATE_EXCEEDED`. `RetryAfterSeconds` carries the `Retry-After` header when the API sent one as integer seconds; `HasRetryAfter` tells "wait 0s" apart from "the API did not say". `Raw` is the whole envelope. | Back off, then reschedule with the **same** idempotency key. The SDK never retries this for you. |
 | `*TransportError` | Network failure, timeout, or a 5xx without a code of the route. Wraps the cause, reachable with `errors.Unwrap`. `HTTPStatus` is the 5xx (0 when no response arrived), `ErrorCode` its code when it had one (`MERCHANT_API_UNAVAILABLE`, `INTERNAL_ERROR`), `Raw` its envelope. A 5xx classifies on the status, so an HTML or empty error page from an overloaded edge is still retryable. | The client already retried it. Retry later with the **same** idempotency key. |
 | `*APIError` | Any other rejecting or unexpected response; `HTTPStatus` and `ErrorCode` carry the details. `Raw` is the whole envelope of a rejection, with `error.params` and `error.validationErrors`. | Inspect. A storefront refusal lands here (see [Storefront errors](#storefront-errors)). A 3xx means a proxy or a wrong base URL answered with a redirect - the SDK never follows one. A replayed idempotency key does not land here; it comes back as a `*RefusalError`. |
@@ -1349,7 +1499,7 @@ if errors.As(err, &chargeErr) {
 ```
 
 The code lists are exported for each route: `ChargeErrorCodes`, `SessionRefusalErrorCodes`,
-`RecurringErrorCodes`, `WebhookErrorCodes`, and for each group of the gateway's contract,
+`RefundErrorCodes`, `TerminalPaymentErrorCodes`, `RecurringErrorCodes`, `WebhookErrorCodes`, and for each group of the gateway's contract,
 `AuthenticationErrorCodes`, `AuthorizationErrorCodes`, `IdempotencyErrorCodes`,
 `StorefrontErrorCodes`, `TransientErrorCodes` and `ValidationErrorCodes`.
 

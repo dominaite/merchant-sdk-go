@@ -682,8 +682,11 @@ func (c *Client) RevokePaymentMethod(ctx context.Context, paymentMethodID string
 }
 
 // CreateRefund refunds a payment, in full or in part. transactionID is the id
-// CreateCheckoutSession or ChargePaymentMethod returned; only card-not-present
-// payments of your own account can be refunded.
+// CreateCheckoutSession or ChargePaymentMethod returned (payments key), or the
+// Transaction.ID of a terminal payment you started with CreateTerminalPayment
+// (terminal key). Each key sees only its own kind: the other kind answers 404
+// PAYMENT_NOT_FOUND, and so does a terminal sale until its read shows
+// Transaction. A location-bound key refunds only the sales of its location.
 //
 // params.IdempotencyKey is required and signed, exactly as on a charge. Derive
 // it from your refund (the return or credit-note id): replaying the same key
@@ -707,6 +710,8 @@ func (c *Client) RevokePaymentMethod(ctx context.Context, paymentMethodID string
 //   - *RefundError: 400, 404, 409 or 422 with a RefundError* code; branch on
 //     ErrorCode, retry with the same key only when Retryable.
 //   - *AuthError: wrong credentials, bad signature, clock off, IP not allowlisted.
+//     403 INSUFFICIENT_SCOPE means a key that can call no refund route (a
+//     reporting key). A payments key and a terminal key both call it.
 //   - *APIError: an unexpected response; inspect HTTPStatus.
 //   - *RateLimitError: HTTP 429; back off and reschedule with the same key.
 //   - *TransportError: network failure or 5xx. Nothing was queued on a 5xx;
@@ -739,7 +744,9 @@ func (c *Client) CreateRefund(ctx context.Context, transactionID string, params 
 // Poll again for up to 60 seconds; after that the id is unknown.
 //
 // Errors it returns: as CreateRefund, without the idempotency key rules. The
-// read is signed with an empty idempotency key and an empty body.
+// read is signed with an empty idempotency key and an empty body. A
+// *RefundError with RefundErrorPaymentNotFound means no payment of the kind
+// your key refunds with this id.
 func (c *Client) GetRefund(ctx context.Context, transactionID, refundID string) (*Refund, error) {
 	id, err := normalizeTransactionID(transactionID)
 	if err != nil {
@@ -771,8 +778,9 @@ func (c *Client) GetRefund(ctx context.Context, transactionID, refundID string) 
 // RefundableAmount is what a new refund could take right now, so read it
 // before a partial refund to size it.
 //
-// Errors it returns: as GetRefund. An unknown payment is a *RefundError with
-// ErrorCode RefundErrorPaymentNotFound.
+// Errors it returns: as GetRefund. A payment of another kind than your key
+// refunds, or an unknown one, is a *RefundError with ErrorCode
+// RefundErrorPaymentNotFound.
 func (c *Client) ListRefunds(ctx context.Context, transactionID string) (*RefundList, error) {
 	id, err := normalizeTransactionID(transactionID)
 	if err != nil {
@@ -1175,6 +1183,12 @@ func (c *Client) send(ctx context.Context, method, path, body, idempotencyKey st
 // sendQuery is send with an encoded query string. The query goes into the
 // URL only: the signature covers the canonical path, never the query.
 func (c *Client) sendQuery(ctx context.Context, method, path, query, body, idempotencyKey string) (*response, error) {
+	return c.sendVia(ctx, c.httpClient, method, path, query, body, idempotencyKey)
+}
+
+// sendVia is sendQuery over a given HTTP client, for the one call that needs
+// another timeout than the client's (the terminal payment long poll).
+func (c *Client) sendVia(ctx context.Context, httpClient *http.Client, method, path, query, body, idempotencyKey string) (*response, error) {
 	if ctx == nil {
 		return nil, newValidationError("ctx must not be nil")
 	}
@@ -1213,7 +1227,7 @@ func (c *Client) sendQuery(ctx context.Context, method, path, query, body, idemp
 	}
 
 	started := time.Now()
-	resp, err := c.httpClient.Do(req)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		c.debugLine(ctx, method, path, "error", "", idempotencyKey, started)
 		return nil, newTransportError("Could not reach the Dominaite API: "+err.Error(), err)
@@ -1346,6 +1360,8 @@ func forbiddenMessage(code, apiMessage string) string {
 		return scope + ". A key's scopes are fixed when it is issued: use a key that holds this scope."
 	case ErrorCodeVerifyOnlyNotEnabled:
 		return "Verify-only sessions are not enabled for this account. We switch it on for your account: ask Dominaite support."
+	case TerminalPaymentErrorPaymentsNotEnabled:
+		return "Terminal payments are not switched on for this terminal's location. An Owner or Admin of your account switches them on in the location's settings."
 	}
 	return fmt.Sprintf("Access denied (HTTP 403 %s): this API key may not call this route.", code)
 }

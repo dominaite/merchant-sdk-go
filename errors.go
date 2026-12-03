@@ -11,9 +11,10 @@ import (
 //	if errors.Is(err, dominaite.ErrDominaite) { ... }
 //
 // For the specific kind, use errors.As with *RefusalError, *ChargeError,
-// *RevokeError, *RefundError, *AuthError, *RateLimitError, *APIError,
-// *TransportError or *ValidationError, or errors.As with the Error interface to
-// catch any of them while keeping the message.
+// *RevokeError, *RefundError, *TerminalPaymentError, *AuthError,
+// *RateLimitError, *APIError, *TransportError or *ValidationError, or
+// errors.As with the Error interface to catch any of them while keeping the
+// message.
 var ErrDominaite = errors.New("dominaite")
 
 // Error is implemented by every error this SDK returns. It is sealed: only the
@@ -281,10 +282,12 @@ var WebhookErrorCodes = []string{
 // same answer: call the route with a key that holds its scope.
 //
 // The scopes are payments (sessions, charges, revokes, refunds, plans and
-// agreements), transactions:read (ListTransactions) and webhooks:manage (the
-// webhook endpoint routes). A key holds either payments, or one or both of
-// the other two: use a separate reporting key for transactions and webhook
-// endpoints.
+// agreements), transactions:read (ListTransactions), webhooks:manage (the
+// webhook endpoint routes) and terminal-payments (the terminal payment
+// routes). A key holds either payments, or one or both of
+// transactions:read and webhooks:manage, or terminal-payments alone: use a
+// separate reporting key for transactions and webhook endpoints, and a
+// terminal key for terminal payments.
 const ErrorCodeInsufficientScope = "INSUFFICIENT_SCOPE"
 
 // ErrorCodeVerifyOnlyNotEnabled (HTTP 403, CreateCheckoutSession): the
@@ -431,8 +434,11 @@ var ValidationErrorCodes = []string{
 // HTTP 403: the request was signed correctly, so the key id, the secret and
 // the clock are fine, but the key may not do this. ErrorCode is
 // ErrorCodeInsufficientScope (the key does not hold the scope the route
-// needs) or ErrorCodeVerifyOnlyNotEnabled (a verify-only session on an
-// account without verify-only sessions). Message says what to do.
+// needs), ErrorCodeVerifyOnlyNotEnabled (a verify-only session on an
+// account without verify-only sessions) or
+// TerminalPaymentErrorPaymentsNotEnabled (CreateTerminalPayment: terminal
+// payments are not switched on for the terminal's location). Message says what
+// to do.
 type AuthError struct {
 	baseError
 	// HTTPStatus is 401 or 403.
@@ -692,8 +698,11 @@ type RevokeError struct {
 // Refund error codes, in the gateway's own order: the codes CreateRefund and
 // GetRefund return as a *RefundError.
 const (
-	// RefundErrorPaymentNotFound (404): no card-not-present payment with this
-	// id under your account. Not retryable.
+	// RefundErrorPaymentNotFound (404): no payment of the kind your key
+	// refunds with this id under your account. A payments key refunds online
+	// (card-not-present) payments only. A terminal key refunds only the
+	// terminal sales its own terminal payments started, and only once the
+	// terminal payment shows a Transaction. Not retryable.
 	RefundErrorPaymentNotFound = "PAYMENT_NOT_FOUND"
 	// RefundErrorRefundNotFound (404, GetRefund only): no refund with this id
 	// on this payment. Right after CreateRefund the refund may not be picked
@@ -788,6 +797,133 @@ type RefundError struct {
 	Raw json.RawMessage
 }
 
+// Terminal payment error codes, in the contract's order: the codes the
+// terminal payment routes answer with. Not all of them arrive as a
+// *TerminalPaymentError. INSUFFICIENT_SCOPE and TERMINAL_PAYMENTS_NOT_ENABLED
+// are HTTP 403, so they arrive as an *AuthError like on every route.
+// SERVICE_UNAVAILABLE is a 503 the client retries, so it arrives as a
+// *TransportError.
+const (
+	// TerminalPaymentErrorNotFound (404, create): no terminal of yours with
+	// this TID, or a terminal at another location than your key's.
+	TerminalPaymentErrorNotFound = "TERMINAL_NOT_FOUND"
+	// TerminalPaymentErrorNotInPOSMode (409, create): the terminal does not
+	// take payments from the Dominaite POS app.
+	TerminalPaymentErrorNotInPOSMode = "TERMINAL_NOT_IN_POS_MODE"
+	// TerminalPaymentErrorBusy (409, create, Retryable): another request on
+	// this terminal is pending or claimed. Nothing was created. Read your own
+	// earlier attempt, or retry with the SAME key once the other request
+	// ended, for at most 390 seconds.
+	TerminalPaymentErrorBusy = "TERMINAL_BUSY"
+	// TerminalPaymentErrorCurrencyMismatch (422, create): the currency is not
+	// the one the terminal takes.
+	TerminalPaymentErrorCurrencyMismatch = "TERMINAL_PAYMENT_CURRENCY_MISMATCH"
+	// TerminalPaymentErrorPaymentsNotEnabled (403, create): terminal payments
+	// are not switched on for the terminal's location. An *AuthError.
+	TerminalPaymentErrorPaymentsNotEnabled = "TERMINAL_PAYMENTS_NOT_ENABLED"
+	// TerminalPaymentErrorNoDevice (409, create): no POS app is activated for
+	// the terminal. The request was cancelled: use a NEW key.
+	TerminalPaymentErrorNoDevice = "TERMINAL_PAYMENT_NO_DEVICE"
+	// TerminalPaymentErrorMultipleDevices (409, create): more than one POS app
+	// is activated for the terminal. The request was cancelled: use a NEW key.
+	TerminalPaymentErrorMultipleDevices = "TERMINAL_PAYMENT_MULTIPLE_DEVICES"
+	// TerminalPaymentErrorDeviceOffline (409, create): the app on the terminal
+	// is not connected. The request was cancelled: use a NEW key.
+	TerminalPaymentErrorDeviceOffline = "TERMINAL_PAYMENT_DEVICE_OFFLINE"
+	// TerminalPaymentErrorIdentityUnavailable (503, create): the terminal could
+	// not be reached. The request was cancelled: use a NEW key. A
+	// *TerminalPaymentError, and the client does not retry it.
+	TerminalPaymentErrorIdentityUnavailable = "IDENTITY_UNAVAILABLE"
+	// TerminalPaymentErrorPaymentNotFound (404, read): no payment with this id
+	// under your account, or at another location than your key's.
+	TerminalPaymentErrorPaymentNotFound = "TERMINAL_PAYMENT_NOT_FOUND"
+	// TerminalPaymentErrorInvalidCurrency (400, create): the currency is not
+	// an ISO 4217 code the API knows.
+	TerminalPaymentErrorInvalidCurrency = "INVALID_CURRENCY"
+	// TerminalPaymentErrorIdempotencyKeyRequired (400, create): the key was
+	// missing or longer than 100 characters.
+	TerminalPaymentErrorIdempotencyKeyRequired = "IDEMPOTENCY_KEY_REQUIRED"
+	// TerminalPaymentErrorIdempotencyKeyReused (422, create): the key was
+	// first used for another tid, amount, currency or reference.
+	TerminalPaymentErrorIdempotencyKeyReused = "IDEMPOTENCY_KEY_REUSED"
+	// TerminalPaymentErrorInsufficientScope (403): the key does not hold the
+	// terminal-payments scope. An *AuthError.
+	TerminalPaymentErrorInsufficientScope = "INSUFFICIENT_SCOPE"
+	// TerminalPaymentErrorServiceUnavailable (503, create): nothing was
+	// created. A *TransportError that the client retries with the same key.
+	TerminalPaymentErrorServiceUnavailable = "SERVICE_UNAVAILABLE"
+)
+
+// TerminalPaymentErrorCodes is the complete v1 vocabulary of the terminal
+// payment routes, in the contract's order. Unknown codes on a 4xx still arrive
+// as a plain *APIError; branch on the ones you know.
+var TerminalPaymentErrorCodes = []string{
+	TerminalPaymentErrorNotFound,
+	TerminalPaymentErrorNotInPOSMode,
+	TerminalPaymentErrorBusy,
+	TerminalPaymentErrorCurrencyMismatch,
+	TerminalPaymentErrorPaymentsNotEnabled,
+	TerminalPaymentErrorNoDevice,
+	TerminalPaymentErrorMultipleDevices,
+	TerminalPaymentErrorDeviceOffline,
+	TerminalPaymentErrorIdentityUnavailable,
+	TerminalPaymentErrorPaymentNotFound,
+	TerminalPaymentErrorInvalidCurrency,
+	TerminalPaymentErrorIdempotencyKeyRequired,
+	TerminalPaymentErrorIdempotencyKeyReused,
+	TerminalPaymentErrorInsufficientScope,
+	TerminalPaymentErrorServiceUnavailable,
+}
+
+// TerminalPaymentError means a terminal payment route answered with one of the
+// TerminalPaymentError* codes instead of a payment. HTTPStatus carries the
+// status, Message the gateway's own text. Branch on ErrorCode:
+//
+//   - TERMINAL_BUSY (409, Retryable): another request on this terminal is
+//     pending or claimed. Nothing was created. Read your own earlier attempt
+//     instead of sending again, or retry with the SAME key once the other
+//     request ended, for at most 390 seconds.
+//
+//   - TERMINAL_NOT_FOUND (404), TERMINAL_NOT_IN_POS_MODE (409),
+//     TERMINAL_PAYMENT_CURRENCY_MISMATCH (422), INVALID_CURRENCY (400): fix the
+//     request. Nothing was created.
+//
+//   - TERMINAL_PAYMENT_NO_DEVICE, TERMINAL_PAYMENT_MULTIPLE_DEVICES,
+//     TERMINAL_PAYMENT_DEVICE_OFFLINE (409) and IDENTITY_UNAVAILABLE (503): the
+//     request was created and at once cancelled. The same key answers that
+//     cancelled request. Fix the cause, then use a NEW key.
+//
+//   - IDEMPOTENCY_KEY_REUSED (422): the key was first used for another tid,
+//     amount, currency or reference. IDEMPOTENCY_KEY_REQUIRED (400): the key
+//     was missing or too long.
+//
+//   - TERMINAL_PAYMENT_NOT_FOUND (404, read): no payment with this id under
+//     your account.
+//
+//     payment, err := client.CreateTerminalPayment(ctx, params)
+//     var paymentErr *dominaite.TerminalPaymentError
+//     if errors.As(err, &paymentErr) && paymentErr.ErrorCode == dominaite.TerminalPaymentErrorBusy {
+//     // another request is on this terminal; nothing was created
+//     }
+//
+// Authentication and permission failures (401, and the 403 codes
+// INSUFFICIENT_SCOPE and TERMINAL_PAYMENTS_NOT_ENABLED, *AuthError), rate
+// limiting (429, *RateLimitError) and network failures or any other 5xx
+// (*TransportError, including 503 SERVICE_UNAVAILABLE: nothing was created,
+// retry with the SAME key) keep their generic errors on these routes. A plain
+// 404 with no code means terminal payments are off for the platform: an
+// *APIError.
+type TerminalPaymentError struct {
+	baseError
+	HTTPStatus int
+	ErrorCode  string
+	// Retryable reports whether retrying with the same idempotency key can
+	// succeed: TERMINAL_BUSY.
+	Retryable bool
+	// Raw is the whole envelope the gateway sent, for fields not modelled above.
+	Raw json.RawMessage
+}
+
 // APIError means the API answered, but with an unexpected or rejecting response.
 // HTTPStatus carries the code. A 404 from GetStatus means an unknown
 // transaction id; a 404 from ChargePaymentMethod or RevokePaymentMethod an id
@@ -863,6 +999,11 @@ func newChargeError(status int, code, message string, charge *PaymentMethodCharg
 func newRefundError(status int, code, message string, raw json.RawMessage) *RefundError {
 	retryable := code == RefundErrorDuplicateRequest || code == RefundErrorRefundNotFound
 	return &RefundError{baseError: baseError{Message: message}, HTTPStatus: status, ErrorCode: code, Retryable: retryable, Raw: raw}
+}
+
+func newTerminalPaymentError(status int, code, message string, raw json.RawMessage) *TerminalPaymentError {
+	retryable := code == TerminalPaymentErrorBusy
+	return &TerminalPaymentError{baseError: baseError{Message: message}, HTTPStatus: status, ErrorCode: code, Retryable: retryable, Raw: raw}
 }
 
 func newRevokeError(status int, code, message string, raw json.RawMessage) *RevokeError {
