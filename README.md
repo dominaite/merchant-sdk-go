@@ -170,6 +170,9 @@ func main() {
 		},
 		Language: "bg",   // widget UI language
 		Theme:    "dark",
+		// Optional. Payer fields the widget must not ask for, even when you did not
+		// send them in Customer. Email cannot be skipped on a card payment.
+		SkipPayerFields: []dominaite.SkipPayerField{dominaite.SkipPayerFieldPhone},
 	})
 	if err != nil {
 		var refusal *dominaite.RefusalError
@@ -832,6 +835,12 @@ the expiry, and that `ID` is what you charge and revoke with. Store it against y
 `PaymentMethod` field on the same status is something else: the string category of how the payer
 paid, `card`, `wallet` and so on. See [Status polling](#status-polling-fallback-and-the-reconciliation-sweep).)
 
+`SaveCard: true` also pre-ticks and hides the checkout's own save-card checkbox: you assert that the
+cardholder agreed on your page. The gateway reads an explicit `saveCard: false` as a one-off payment
+and hides the checkbox, so the payer is never offered card saving. `SaveCard` is a plain `bool` with
+`omitempty`, so `false` is left out of the body. To send an explicit `false`, use
+`params.Extra = map[string]any{"saveCard": false}`.
+
 Saving a card works on every account. We switch saved-card charges on per account: ask us. Until
 then, `ChargePaymentMethod` answers a 503 `*ChargeError` with `ErrorCode`
 `PAYMENT_METHOD_CHARGES_DISABLED`. It also answers this code when we pause charges for a short
@@ -1294,6 +1303,17 @@ for {
 
 A window, settlement window, status, limit or cursor that the API refuses is a 400 `*APIError`
 with `ErrorCode` `VALIDATION_ERROR`. `Raw` carries one `error.validationErrors` entry for each field.
+
+## Hiding payer fields
+
+`SkipPayerFields` lists the payer fields the hosted widget must not ask for, even when you do not
+send them in `Customer`: `SkipPayerFieldFirstName`, `SkipPayerFieldLastName`, `SkipPayerFieldPhone`,
+`SkipPayerFieldAddress`, `SkipPayerFieldCity`, `SkipPayerFieldPostalCode` and `SkipPayerFieldState`.
+The gateway refuses any other value with a 400 `INVALID_SELECTION` `*APIError`. The SDK does not
+check the values. Email cannot be skipped on a card payment: send `Customer.Email`, or the widget
+asks for it. Fields you do send are hidden anyway, so list only the ones you do not have. With all
+seven listed and `Customer.Email` sent, the widget asks only for the card. It applies to the widget
+only: card fields never ask for these.
 
 ## Fields the SDK does not model yet
 

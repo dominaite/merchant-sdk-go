@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `CreateCheckoutSessionParams.SkipPayerFields`: payer fields the checkout widget must not ask
+  for. New type `SkipPayerField` with seven constants (`SkipPayerFieldFirstName` and so on). The
+  gateway refuses any other value with 400 `INVALID_SELECTION`; the SDK does not check them.
+- The `SaveCard` docs now say that `true` hides the checkout's save-card checkbox. An explicit
+  `saveCard: false` (one-off payment, checkbox hidden) is sent with
+  `Extra["saveCard"] = false`. The `SaveCard` field itself does not change.
+
 ## 0.7.0
 
 ### Breaking

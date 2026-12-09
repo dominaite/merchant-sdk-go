@@ -55,7 +55,25 @@ type CreateCheckoutSessionParams struct {
 	// payment succeeds; a declined first payment stores nothing. The card details
 	// themselves never reach you: you get an id, a brand and the last four digits.
 	// With VerifyOnly or AgreementID the card is always saved.
+	//
+	// true says the cardholder agreed on your page, so the checkout's own
+	// save-card checkbox is pre-ticked and hidden. The gateway also reads an
+	// explicit false: a one-off payment, and the checkbox is hidden so the payer
+	// is never offered card saving. This field is a plain bool with omitempty, so
+	// false is left out of the body, and then the checkout shows the checkbox
+	// where it offers one. To send an explicit false, set
+	// Extra["saveCard"] = false.
 	SaveCard bool `json:"saveCard,omitempty"`
+
+	// SkipPayerFields lists the payer fields the checkout widget must not ask
+	// for, even when you do not send them in Customer. Use the SkipPayerField
+	// constants. The gateway refuses any other value with a 400 INVALID_SELECTION
+	// *APIError; the SDK does not check the values. Email cannot be skipped on a
+	// card payment: send Customer.Email, or the widget asks for it. Fields you
+	// do send are hidden anyway, so list only the ones you do not have. With all
+	// seven listed and Customer.Email sent, the widget asks only for the card.
+	// Widget only: card fields never ask for these.
+	SkipPayerFields []SkipPayerField `json:"skipPayerFields,omitempty"`
 
 	// Integration picks how the payer enters the card: IntegrationWidget (the
 	// default when empty) or IntegrationFields, card fields in your own page.
@@ -236,6 +254,20 @@ type CheckoutSession struct {
 	// Raw is the unparsed payload, for fields this struct does not model yet.
 	Raw json.RawMessage `json:"-"`
 }
+
+// SkipPayerField names a payer field the checkout widget can leave out.
+type SkipPayerField string
+
+// SkipPayerField values, in the contract's order.
+const (
+	SkipPayerFieldFirstName  SkipPayerField = "firstName"
+	SkipPayerFieldLastName   SkipPayerField = "lastName"
+	SkipPayerFieldPhone      SkipPayerField = "phone"
+	SkipPayerFieldAddress    SkipPayerField = "address"
+	SkipPayerFieldCity       SkipPayerField = "city"
+	SkipPayerFieldPostalCode SkipPayerField = "postalCode"
+	SkipPayerFieldState      SkipPayerField = "state"
+)
 
 // Integration is how the payer enters the card on a checkout session.
 type Integration string
