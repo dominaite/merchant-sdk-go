@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 - `CreateCheckoutSessionParams.SkipPayerFields`: payer fields the checkout widget must not ask
   for. New type `SkipPayerField` with seven constants (`SkipPayerFieldFirstName` and so on). The

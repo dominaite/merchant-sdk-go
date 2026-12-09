@@ -1501,7 +1501,7 @@ change. A patch release (0.6.0 to 0.6.1) does not. `CHANGELOG.md` lists every br
 and what to do about it.
 
 `go.mod` records the exact version you build with, so nothing moves until you ask. Upgrade on
-purpose with `go get github.com/dominaite/merchant-sdk-go@v0.7.0`, and read `CHANGELOG.md`
+purpose with `go get github.com/dominaite/merchant-sdk-go@v0.8.0`, and read `CHANGELOG.md`
 first. `go get -u` can take you to a new minor version, which can break your build.
 
 The SDK needs Go 1.21 or later. CI tests it on Go 1.21 and on the current stable Go.
