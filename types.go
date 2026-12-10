@@ -56,14 +56,15 @@ type CreateCheckoutSessionParams struct {
 	// themselves never reach you: you get an id, a brand and the last four digits.
 	// With VerifyOnly or AgreementID the card is always saved.
 	//
-	// true says the cardholder agreed on your page, so the checkout's own
-	// save-card checkbox is pre-ticked and hidden. The gateway also reads an
-	// explicit false: a one-off payment, and the checkbox is hidden so the payer
-	// is never offered card saving. This field is a plain bool with omitempty, so
-	// false is left out of the body, and then the checkout shows the checkbox
-	// where it offers one. To send an explicit false, set
-	// Extra["saveCard"] = false.
-	SaveCard bool `json:"saveCard,omitempty"`
+	// The field has three states. Build the pointer with Bool.
+	//
+	//   - nil: the field is not sent, and the checkout shows its own save-card
+	//     checkbox where it offers one.
+	//   - Bool(false): a one-off payment. The checkbox is hidden, so the payer
+	//     is never offered card saving.
+	//   - Bool(true): the cardholder agreed on your page. The checkbox is
+	//     pre-ticked and hidden.
+	SaveCard *bool `json:"saveCard,omitempty"`
 
 	// SkipPayerFields lists the payer fields the checkout widget must not ask
 	// for, even when you do not send them in Customer. Use the SkipPayerField
@@ -130,6 +131,11 @@ type CreateCheckoutSessionParams struct {
 	// not model yet. Keys here are merged into the JSON body.
 	Extra map[string]any `json:"-"`
 }
+
+// Bool returns a pointer to v. Use it for optional bool fields such as
+// CreateCheckoutSessionParams.SaveCard, where nil, false and true each mean
+// something different.
+func Bool(v bool) *bool { return &v }
 
 // MarshalJSON emits the request body: the modelled fields in declaration order,
 // with Extra merged in. IdempotencyKey is excluded; it is a header, not a body

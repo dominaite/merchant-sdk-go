@@ -54,7 +54,7 @@ func TestSaveCardIsSentInTheSessionBodyAndNowhereElse(t *testing.T) {
 	client := newTestClient(t, server.URL)
 
 	params := testParams()
-	params.SaveCard = true
+	params.SaveCard = Bool(true)
 	if _, err := client.CreateCheckoutSession(context.Background(), params); err != nil {
 		t.Fatalf("CreateCheckoutSession: %v", err)
 	}
@@ -84,10 +84,10 @@ func TestSaveCardIsSentInTheSessionBodyAndNowhereElse(t *testing.T) {
 	}
 }
 
-// A session without SaveCard must keep the exact vector body: the flag is
+// A session with SaveCard nil must keep the exact vector body: the flag is
 // omitted, not sent as false, so the signed bytes of every existing integration
 // do not move.
-func TestSaveCardFalseIsOmittedFromTheBody(t *testing.T) {
+func TestSaveCardNilIsOmittedFromTheBody(t *testing.T) {
 	server, calls := newTestServer(t, successReply())
 	client := newTestClient(t, server.URL)
 
@@ -125,12 +125,12 @@ func TestSkipPayerFieldsIsSentInOrderAndOmittedWhenUnset(t *testing.T) {
 	}
 }
 
-func TestSaveCardFalseReachesTheWireThroughExtra(t *testing.T) {
+func TestSaveCardFalseReachesTheWire(t *testing.T) {
 	server, calls := newTestServer(t, successReply())
 	client := newTestClient(t, server.URL)
 
 	params := testParams()
-	params.Extra = map[string]any{"saveCard": false}
+	params.SaveCard = Bool(false)
 	if _, err := client.CreateCheckoutSession(context.Background(), params); err != nil {
 		t.Fatalf("CreateCheckoutSession: %v", err)
 	}

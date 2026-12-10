@@ -828,18 +828,18 @@ Browser events are for the payer's screen only. Mark the order paid only from th
 
 ## Stored payment methods (recurring)
 
-Set `SaveCard: true` when you create a session and, once that payment is approved, the gateway
+Set `SaveCard: dominaite.Bool(true)` when you create a session and, once that payment is approved, the gateway
 keeps the card on file. You never see the card number or the provider token: `GetStatus` returns a
 `StoredPaymentMethod` with an opaque `ID` (`pm_` + 32 hex characters), the `Brand`, the `Last4` and
 the expiry, and that `ID` is what you charge and revoke with. Store it against your customer. (The
 `PaymentMethod` field on the same status is something else: the string category of how the payer
 paid, `card`, `wallet` and so on. See [Status polling](#status-polling-fallback-and-the-reconciliation-sweep).)
 
-`SaveCard: true` also pre-ticks and hides the checkout's own save-card checkbox: you assert that the
-cardholder agreed on your page. The gateway reads an explicit `saveCard: false` as a one-off payment
-and hides the checkbox, so the payer is never offered card saving. `SaveCard` is a plain `bool` with
-`omitempty`, so `false` is left out of the body. To send an explicit `false`, use
-`params.Extra = map[string]any{"saveCard": false}`.
+`SaveCard` is a `*bool` with three states. Build it with `dominaite.Bool`.
+
+- `nil` (not set): the checkout shows its own save-card checkbox where it offers one.
+- `dominaite.Bool(false)`: a one-off payment. The checkbox is hidden, so the payer is never offered card saving.
+- `dominaite.Bool(true)`: you assert that the cardholder agreed on your page. The checkbox is pre-ticked and hidden.
 
 Saving a card works on every account. We switch saved-card charges on per account: ask us. Until
 then, `ChargePaymentMethod` answers a 503 `*ChargeError` with `ErrorCode`
@@ -853,7 +853,7 @@ session, err := client.CreateCheckoutSession(ctx, dominaite.CreateCheckoutSessio
 	Amount:         2500,
 	Currency:       "EUR",
 	OrderReference: "sub-8817-first",
-	SaveCard:       true,
+	SaveCard:       dominaite.Bool(true),
 	IdempotencyKey: key,
 })
 // ... the payer completes the hosted checkout ...
