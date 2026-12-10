@@ -1371,7 +1371,11 @@ if errors.As(err, &chargeErr) {
 The code lists are exported for each route: `ChargeErrorCodes`, `SessionRefusalErrorCodes`,
 `RecurringErrorCodes`, `WebhookErrorCodes`, and for each group of the gateway's contract,
 `AuthenticationErrorCodes`, `AuthorizationErrorCodes`, `IdempotencyErrorCodes`,
-`StorefrontErrorCodes`, `TransientErrorCodes` and `ValidationErrorCodes`.
+`StorefrontErrorCodes`, `TransientErrorCodes`, `ValidationErrorCodes` and `VersioningErrorCodes`.
+
+`UNSUPPORTED_API_VERSION` (`ErrorCodeUnsupportedAPIVersion`, HTTP 400, not retried) means a
+`Dominaite-Version` header named a version the API does not know. Nothing ran. `error.params` has
+`requested` and `supported`. The SDK does not send that header. It arrives as an `*APIError`.
 
 Refusal codes on `RefusalError.ErrorCode`, exported as `ErrorCode*` constants:
 

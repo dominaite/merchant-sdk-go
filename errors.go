@@ -301,6 +301,20 @@ var AuthorizationErrorCodes = []string{
 	ErrorCodeInsufficientScope,
 }
 
+// ErrorCodeUnsupportedAPIVersion (HTTP 400): the request carried a
+// Dominaite-Version header whose value is not a known API version. Nothing
+// ran. error.params on Raw has requested (what was sent) and supported (the
+// known versions). Not retryable: send a supported version, or no header.
+// This SDK does not send that header, so it only arrives if something
+// between you and the API adds it. It arrives as an *APIError.
+const ErrorCodeUnsupportedAPIVersion = "UNSUPPORTED_API_VERSION"
+
+// VersioningErrorCodes are the API version codes, in the gateway's own
+// order. None is retryable.
+var VersioningErrorCodes = []string{
+	ErrorCodeUnsupportedAPIVersion,
+}
+
 // Authentication codes (HTTP 401), on AuthError.ErrorCode. None is
 // retryable: fix the key id, the secret, the server clock or the allowlist.
 const (

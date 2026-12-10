@@ -121,6 +121,7 @@ func TestErrorCodeVocabulariesMatchTheWireContract(t *testing.T) {
 		"storefront":    StorefrontErrorCodes,
 		"transient":     TransientErrorCodes,
 		"validation":    ValidationErrorCodes,
+		"versioning":    VersioningErrorCodes,
 	}
 	for group, entries := range wire.ErrorCodes {
 		sdk, ok := vocabularies[group]

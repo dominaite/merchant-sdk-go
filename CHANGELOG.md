@@ -11,6 +11,11 @@
   checkout shows the checkbox. The `Extra["saveCard"] = false` workaround from 0.8.0 is no longer
   needed. Remove it.
 
+### Added
+
+- The SDK knows the error code `UNSUPPORTED_API_VERSION` (400, not retried), from contract
+  version 2026-10-17: `ErrorCodeUnsupportedAPIVersion` and the list `VersioningErrorCodes`.
+
 ## 0.8.0
 
 - `CreateCheckoutSessionParams.SkipPayerFields`: payer fields the checkout widget must not ask
