@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Breaking
+
+- `CreateCheckoutSessionParams.SaveCard` is now `*bool`, not `bool`. A new helper `Bool(v bool) *bool`
+  builds the pointer. Migrate `SaveCard: true` to `SaveCard: dominaite.Bool(true)`.
+- `false` is now sent. `dominaite.Bool(false)` puts `"saveCard": false` in the body: a one-off
+  payment, with the checkout's save-card checkbox hidden. `nil` still sends nothing, so the
+  checkout shows the checkbox. The `Extra["saveCard"] = false` workaround from 0.8.0 is no longer
+  needed. Remove it.
+
 ## 0.8.0
 
 - `CreateCheckoutSessionParams.SkipPayerFields`: payer fields the checkout widget must not ask
