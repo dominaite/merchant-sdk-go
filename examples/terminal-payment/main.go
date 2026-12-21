@@ -46,9 +46,12 @@ func run() error {
 
 	receipt := fmt.Sprintf("sdk-go-smoke-%d", time.Now().Unix())
 
-	// Derive the key from your sale, never per attempt: running this again for
-	// the same receipt replays the payment instead of starting a second sale.
-	key, err := dominaite.OrderIdempotencyKey("terminal", receipt, 100, "EUR")
+	// Derive the key from your sale and its attempt number, never at random per
+	// call. The order id carries the attempt: "-a1" is attempt 1 of this sale.
+	// A retry of the same attempt sends the same key and replays the payment
+	// instead of starting a second sale. A new attempt uses the next number
+	// ("-a2"). Store the attempt count with the sale.
+	key, err := dominaite.OrderIdempotencyKey("terminal", receipt+"-a1", 100, "EUR")
 	if err != nil {
 		return err
 	}
