@@ -178,10 +178,10 @@ func VerifyWebhook(payload []byte, signatureHeader, secret string, opts ...Verif
 	return event, nil
 }
 
-// decodeTyped fills Charge on charge.* events and Agreement on agreement.*
-// events, from the verified data bytes. Data of an unexpected shape leaves
-// the typed field nil and stays on Raw: a correctly signed event never fails
-// because of its data.
+// decodeTyped fills Charge on charge.* events, Agreement on agreement.*
+// events and TerminalPayment on payment.* events, from the verified data
+// bytes. Data of an unexpected shape leaves the typed field nil and stays on
+// Raw: a correctly signed event never fails because of its data.
 func (d *WebhookData) decodeTyped(eventType string) {
 	if len(d.Raw) == 0 || string(d.Raw) == "null" {
 		return
@@ -196,6 +196,16 @@ func (d *WebhookData) decodeTyped(eventType string) {
 		agreement := &AgreementWebhookData{Raw: d.Raw}
 		if json.Unmarshal(d.Raw, agreement) == nil {
 			d.Agreement = agreement
+		}
+	case strings.HasPrefix(eventType, "payment."):
+		var wire struct {
+			TerminalPayment json.RawMessage `json:"terminalPayment"`
+		}
+		if json.Unmarshal(d.Raw, &wire) == nil && isJSONObject(wire.TerminalPayment) {
+			terminalPayment := &WebhookTerminalPayment{}
+			if json.Unmarshal(wire.TerminalPayment, terminalPayment) == nil {
+				d.TerminalPayment = terminalPayment
+			}
 		}
 	}
 }
