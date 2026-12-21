@@ -1233,7 +1233,8 @@ client, err := dominaite.New(
 	dominaite.WithBaseURL(os.Getenv("DOMINAITE_BASE_URL")),
 )
 
-key, err := dominaite.OrderIdempotencyKey("terminal", "receipt-1042", 10100, "EUR")
+// The order id carries the attempt: receipt-1042-a1 is attempt 1 of this sale.
+key, err := dominaite.OrderIdempotencyKey("terminal", "receipt-1042-a1", 10100, "EUR")
 payment, err := client.CreateTerminalPayment(ctx, dominaite.CreateTerminalPaymentParams{
 	TID:            "T0001234",     // the TID you see on the terminal
 	Amount:         10100,          // minor units: 101.00 EUR
@@ -1263,7 +1264,7 @@ case dominaite.TerminalPaymentStatusDeclined, // the terminal reported no charge
 	dominaite.TerminalPaymentStatusExpired,   // no app took the request within 90 seconds
 	dominaite.TerminalPaymentStatusCancelled: // no app took the request, and none can take it now
 	// Read result.Transaction before you take another payment: a payment record that
-	// shows a charge wins. A new attempt needs a NEW idempotency key.
+	// shows a charge wins. A new attempt needs a NEW idempotency key: the next number, receipt-1042-a2.
 case dominaite.TerminalPaymentStatusUnknown:
 	// The terminal may have charged the card. Do NOT charge again by any other way.
 	// Read the payment again later with GetTerminalPayment.
@@ -1275,7 +1276,9 @@ default:
 The three calls:
 
 - `CreateTerminalPayment(ctx, params)` returns the new payment in status `pending` (HTTP 201). The
-  `Idempotency-Key` is required and signed. Derive it from your sale, never per attempt. The same
+  `Idempotency-Key` is required and signed. Derive it from your sale and its attempt number, never at random per call. A retry of the same
+  attempt (network error, 5xx) sends the same key. A new attempt uses the next number. Store the
+  attempt count with the sale, so a crash cannot reuse or skip one. The same
   key with the same body answers the same payment (HTTP 200) and never starts a second one, so
   the client sends this call again after a network failure or a 5xx, except `IDENTITY_UNAVAILABLE`
   (503): that is the route's own answer, it is never sent again, and a new attempt needs a new
