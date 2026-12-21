@@ -836,17 +836,22 @@ const (
 	// are not switched on for the terminal's location. An *AuthError.
 	TerminalPaymentErrorPaymentsNotEnabled = "TERMINAL_PAYMENTS_NOT_ENABLED"
 	// TerminalPaymentErrorNoDevice (409, create): no POS app is activated for
-	// the terminal. The request was cancelled: use a NEW key.
+	// the terminal. The request was cancelled: use a NEW key after you activated
+	// the app.
 	TerminalPaymentErrorNoDevice = "TERMINAL_PAYMENT_NO_DEVICE"
 	// TerminalPaymentErrorMultipleDevices (409, create): more than one POS app
-	// is activated for the terminal. The request was cancelled: use a NEW key.
+	// is activated for the terminal. The request was cancelled: use a NEW key
+	// after only one app is left.
 	TerminalPaymentErrorMultipleDevices = "TERMINAL_PAYMENT_MULTIPLE_DEVICES"
 	// TerminalPaymentErrorDeviceOffline (409, create): the app on the terminal
-	// is not connected. The request was cancelled: use a NEW key.
+	// has shown no sign of life for 2 minutes: it is off, asleep or without
+	// network. The request was cancelled. If the terminal was only asleep, wake
+	// it and retry at once with a NEW key. Otherwise use a NEW key after staff
+	// checked that the terminal is on with the app open.
 	TerminalPaymentErrorDeviceOffline = "TERMINAL_PAYMENT_DEVICE_OFFLINE"
 	// TerminalPaymentErrorIdentityUnavailable (503, create): the terminal could
-	// not be reached. The request was cancelled: use a NEW key. A
-	// *TerminalPaymentError, and the client does not retry it.
+	// not be reached on our side. The request was cancelled: try again with a
+	// NEW key. A *TerminalPaymentError, and the client does not retry it.
 	TerminalPaymentErrorIdentityUnavailable = "IDENTITY_UNAVAILABLE"
 	// TerminalPaymentErrorPaymentNotFound (404, read): no payment with this id
 	// under your account, or at another location than your key's.
@@ -905,7 +910,10 @@ var TerminalPaymentErrorCodes = []string{
 //   - TERMINAL_PAYMENT_NO_DEVICE, TERMINAL_PAYMENT_MULTIPLE_DEVICES,
 //     TERMINAL_PAYMENT_DEVICE_OFFLINE (409) and IDENTITY_UNAVAILABLE (503): the
 //     request was created and at once cancelled. The same key answers that
-//     cancelled request. Fix the cause, then use a NEW key.
+//     cancelled request. Fix the cause, then use a NEW key. For
+//     DEVICE_OFFLINE (the app showed no sign of life for 2 minutes) and
+//     IDENTITY_UNAVAILABLE the cause may be gone in seconds: if the terminal
+//     was only asleep, wake it and retry at once with a NEW key.
 //
 //   - IDEMPOTENCY_KEY_REUSED (422): the key was first used for another tid,
 //     amount, currency or reference. IDEMPOTENCY_KEY_REQUIRED (400): the key

@@ -147,8 +147,9 @@ type TerminalPaymentTransaction struct {
 	// ID is the TransactionID of this sale's payment.* webhooks, and the id
 	// a terminal key refunds with.
 	ID string `json:"id"`
-	// Status is the payment record's status now. For money, it wins over
-	// TerminalPayment.Status.
+	// Status is the payment record's status now, such as "succeeded" or
+	// "failed". It is NOT a TerminalPaymentStatus* value: never compare it to
+	// "approved". For money, it wins over TerminalPayment.Status.
 	Status string `json:"status"`
 	// LinkedAt is the ISO 8601 UTC instant the request was linked to the
 	// payment record.

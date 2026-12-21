@@ -1303,6 +1303,9 @@ value this SDK does not know comes back as sent, and counts as not final. These 
 separate from the checkout statuses. Do not use `IsPaid` or `IsTerminal` for a terminal payment
 (`cancelled` is a status in both lists, with another meaning): use `IsTerminalPaymentFinal`.
 
+`Transaction.Status` is the status of the payment record (for example `succeeded` or `failed`), not
+one of the terminal payment statuses. Never check it against `approved`.
+
 Fields the API leaves out read as empty: `Reference`, `ClaimedAt` and `CompletedAt` are empty
 strings, and `Result` and `Transaction` are `nil`. `Result` is an empty struct, not `nil`, on an
 `unknown` the terminal never reported. `Raw` holds the unparsed payment.
@@ -1329,8 +1332,9 @@ When a route refuses the request, the SDK returns a `*TerminalPaymentError` with
 | `TERMINAL_NOT_FOUND` | 404 | No terminal of yours with this TID, or at another location than your key. |
 | `TERMINAL_NOT_IN_POS_MODE` | 409 | The terminal does not take payments from the Dominaite POS app. |
 | `TERMINAL_PAYMENT_CURRENCY_MISMATCH` | 422 | The currency is not the one the terminal takes. |
-| `TERMINAL_PAYMENT_NO_DEVICE`, `TERMINAL_PAYMENT_MULTIPLE_DEVICES`, `TERMINAL_PAYMENT_DEVICE_OFFLINE` | 409 | The app cannot take the request. It was created and cancelled. Fix the cause, then use a **new** key. |
-| `IDENTITY_UNAVAILABLE` | 503 | The terminal could not be reached. The request was cancelled. Use a **new** key. The client does not retry it. |
+| `TERMINAL_PAYMENT_NO_DEVICE`, `TERMINAL_PAYMENT_MULTIPLE_DEVICES` | 409 | No POS app, or more than one, is activated for the terminal. The request was cancelled. Use a **new** key after you fixed it. |
+| `TERMINAL_PAYMENT_DEVICE_OFFLINE` | 409 | The app showed no sign of life for 2 minutes: the terminal is off, asleep or without network. The request was cancelled. If it was only asleep, wake it and retry at once with a **new** key. Otherwise check the terminal first. |
+| `IDENTITY_UNAVAILABLE` | 503 | The terminal could not be reached on our side. The request was cancelled. Try again with a **new** key. The client does not retry it. |
 | `TERMINAL_PAYMENT_NOT_FOUND` | 404 | Read only: no payment with this id under your account. |
 | `INVALID_CURRENCY` | 400 | The currency is not an ISO 4217 code we know. |
 | `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_REUSED` | 400, 422 | The key was missing or too long, or it was first used for another tid, amount, currency or reference. |

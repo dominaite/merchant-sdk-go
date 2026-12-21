@@ -948,3 +948,17 @@ func TestAPaymentWithoutACancelReasonHasNone(t *testing.T) {
 		t.Fatalf("CancelReason = %q, want empty", payment.CancelReason)
 	}
 }
+
+func TestTheLinkedTransactionKeepsThePaymentRecordStatus(t *testing.T) {
+	server, _ := newTestServer(t, terminalReply(http.StatusOK, terminalPaymentWith("approved", map[string]any{
+		"transaction": map[string]any{"id": "txn-1", "status": "succeeded", "linkedAt": "2026-12-01T10:00:21Z"},
+	})))
+	client := newTestClient(t, server.URL)
+	payment, err := client.GetTerminalPayment(context.Background(), testTerminalPaymentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payment.Transaction == nil || payment.Transaction.Status != "succeeded" {
+		t.Fatalf("transaction = %+v", payment.Transaction)
+	}
+}
