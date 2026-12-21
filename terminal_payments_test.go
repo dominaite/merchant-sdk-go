@@ -38,6 +38,7 @@ type terminalContract struct {
 		Code       string `json:"code"`
 		HTTPStatus int    `json:"httpStatus"`
 		Retry      bool   `json:"retry"`
+		NewKey     bool   `json:"retryWithNewKey"`
 	} `json:"outcomes"`
 }
 
@@ -334,7 +335,8 @@ func TestEveryContractOutcomeArrivesAsTheDocumentedError(t *testing.T) {
 				t.Errorf("%s: got %T %v, want *TerminalPaymentError", label, err, err)
 				continue
 			}
-			if paymentErr.ErrorCode != outcome.Code || paymentErr.HTTPStatus != outcome.HTTPStatus || paymentErr.Retryable != outcome.Retry {
+			if paymentErr.ErrorCode != outcome.Code || paymentErr.HTTPStatus != outcome.HTTPStatus || paymentErr.Retryable != outcome.Retry ||
+				paymentErr.RetryWithNewKey != outcome.NewKey {
 				t.Errorf("%s: error = %+v", label, paymentErr)
 			}
 			if got := len(calls()); got != 1 {
@@ -902,5 +904,47 @@ func TestAPaymentWebhookCarriesTheTerminalPayment(t *testing.T) {
 	odd := mustVerify(t, data(`,"terminalPayment":{"id":7}`))
 	if odd.Data.TerminalPayment != nil || !strings.Contains(string(odd.Data.Raw), `"terminalPayment":{"id":7}`) {
 		t.Errorf("odd shape: %+v", odd.Data.TerminalPayment)
+	}
+}
+
+func TestACancelledPaymentExposesItsCancelReasonOnAReadAndAReplay(t *testing.T) {
+	cancelled := terminalPaymentWith("cancelled", map[string]any{"cancelReason": "TERMINAL_PAYMENT_DEVICE_OFFLINE"})
+	server, _ := newTestServer(t, terminalReply(http.StatusOK, cancelled))
+	client := newTestClient(t, server.URL)
+	read, err := client.GetTerminalPayment(context.Background(), testTerminalPaymentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.CancelReason != TerminalPaymentErrorDeviceOffline {
+		t.Fatalf("read CancelReason = %q", read.CancelReason)
+	}
+
+	server, _ = newTestServer(t, terminalReply(http.StatusCreated, cancelled))
+	client = newTestClient(t, server.URL)
+	replay, err := client.CreateTerminalPayment(context.Background(), terminalParams())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replay.CancelReason != TerminalPaymentErrorDeviceOffline {
+		t.Fatalf("replay CancelReason = %q", replay.CancelReason)
+	}
+
+	server, _ = newTestServer(t, terminalReply(http.StatusOK, terminalPaymentWith("cancelled", map[string]any{"cancelReason": "SOMETHING_NEW"})))
+	client = newTestClient(t, server.URL)
+	unknown, err := client.GetTerminalPayment(context.Background(), testTerminalPaymentID)
+	if err != nil || unknown.CancelReason != "SOMETHING_NEW" {
+		t.Fatalf("unknown reason: %v %+v", err, unknown)
+	}
+}
+
+func TestAPaymentWithoutACancelReasonHasNone(t *testing.T) {
+	server, _ := newTestServer(t, terminalReply(http.StatusOK, terminalPaymentWith("approved", nil)))
+	client := newTestClient(t, server.URL)
+	payment, err := client.GetTerminalPayment(context.Background(), testTerminalPaymentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payment.CancelReason != "" {
+		t.Fatalf("CancelReason = %q, want empty", payment.CancelReason)
 	}
 }

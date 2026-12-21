@@ -191,6 +191,11 @@ type TerminalPayment struct {
 	// Transaction is set on a read only: the create and its replay leave it
 	// out. It stays nil until the payment record is linked.
 	Transaction *TerminalPaymentTransaction `json:"transaction,omitempty"`
+	// CancelReason is set on a cancelled payment only: the code the create
+	// answered (TERMINAL_PAYMENT_NO_DEVICE, TERMINAL_PAYMENT_MULTIPLE_DEVICES,
+	// TERMINAL_PAYMENT_DEVICE_OFFLINE or IDENTITY_UNAVAILABLE). Empty
+	// otherwise. A value this SDK does not know comes back as sent.
+	CancelReason string `json:"cancelReason,omitempty"`
 
 	// RequestID is the API's id of the call that returned this: the
 	// Dominaite-Request-Id response header, or metadata.requestId in the body

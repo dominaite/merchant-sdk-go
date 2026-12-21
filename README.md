@@ -1307,6 +1307,11 @@ Fields the API leaves out read as empty: `Reference`, `ClaimedAt` and `Completed
 strings, and `Result` and `Transaction` are `nil`. `Result` is an empty struct, not `nil`, on an
 `unknown` the terminal never reported. `Raw` holds the unparsed payment.
 
+`CancelReason` is set on a `cancelled` payment only: the code the create answered. After
+`TERMINAL_PAYMENT_DEVICE_OFFLINE` or `IDENTITY_UNAVAILABLE`, start again with a new idempotency key
+(`TerminalPaymentError.RetryWithNewKey` says so); after `TERMINAL_PAYMENT_NO_DEVICE` or
+`TERMINAL_PAYMENT_MULTIPLE_DEVICES`, fix the terminal app first.
+
 **`unknown` ends the wait, not the question about the money.** The terminal may have charged the
 card and we do not know yet. Do not charge the customer again by any other way (another request,
 another terminal, cash) until you know. Read the payment again later: it can still move to
@@ -1498,7 +1503,7 @@ For the specific kind, use `errors.As` with the concrete pointer type:
 | `*ChargeError` | `ChargePaymentMethod` answered 404, 409, 422, 502 or 503 with a charge code; `ErrorCode`, `HTTPStatus`, and `Charge`/`TransactionID` when the gateway attached the charge row. | Branch on `ErrorCode`; see [Stored payment methods](#stored-payment-methods-recurring). `CHARGE_OUTCOME_UNKNOWN`: poll `TransactionID`, never retry under a new key. |
 | `*RevokeError` | `RevokePaymentMethod` answered 502 (`UPSTREAM_CONTRACT_ERROR`) or 503 (`MERCHANT_API_UNAVAILABLE`). Nothing changed. | 503: retry later. 502: contact support with the id. |
 | `*RefundError` | `CreateRefund` or `GetRefund` answered 400, 404, 409 or 422 with a code; `ErrorCode`, `HTTPStatus` and `Retryable`. A failed refund is not an error: it is a `Refund` with `Status` `failed`. | Branch on `ErrorCode`; see [Refunds](#refunds). Retry with the same key only when `Retryable`. |
-| `*TerminalPaymentError` | A terminal payment route answered with a code of `TerminalPaymentErrorCodes`; `ErrorCode`, `HTTPStatus` and `Retryable` (true for `TERMINAL_BUSY`). | Branch on `ErrorCode`; see [Register payments](#register-payments-terminal-payments). |
+| `*TerminalPaymentError` | A terminal payment route answered with a code of `TerminalPaymentErrorCodes`; `ErrorCode`, `HTTPStatus`, `Retryable` (true for `TERMINAL_BUSY`) and `RetryWithNewKey` (true for `TERMINAL_PAYMENT_DEVICE_OFFLINE` and `IDENTITY_UNAVAILABLE`). | Branch on `ErrorCode`; see [Register payments](#register-payments-terminal-payments). |
 | `*AuthError` | 401 or 403, on `HTTPStatus`. 401: `ErrorCode` is `INVALID_API_KEY`, `INVALID_SIGNATURE`, `TIMESTAMP_OUT_OF_RANGE`, or `IP_NOT_ALLOWED`. 403: the request was signed correctly, but the key may not do this. `ErrorCode` is `INSUFFICIENT_SCOPE` (the key does not hold the scope of the route), `VERIFY_ONLY_NOT_ENABLED` or `TERMINAL_PAYMENTS_NOT_ENABLED`. | 401: fix the key id, secret, server clock, or allowlist. 403 `INSUFFICIENT_SCOPE`: use a key that holds the scope. 403 `VERIFY_ONLY_NOT_ENABLED`: we switch it on for your account. 403 `TERMINAL_PAYMENTS_NOT_ENABLED`: an Owner or Admin of your account switches terminal payments on in the location's settings. Never retry-loop. |
 | `*RateLimitError` | 429. `ErrorCode` is `RATE_LIMIT_EXCEEDED`, or on a charge `CHARGE_VELOCITY_EXCEEDED` or `CHARGE_DECLINE_RATE_EXCEEDED`. `RetryAfterSeconds` carries the `Retry-After` header when the API sent one as integer seconds; `HasRetryAfter` tells "wait 0s" apart from "the API did not say". `Raw` is the whole envelope. | Back off, then reschedule with the **same** idempotency key. The SDK never retries this for you. |
 | `*TransportError` | Network failure, timeout, or a 5xx without a code of the route. Wraps the cause, reachable with `errors.Unwrap`. `HTTPStatus` is the 5xx (0 when no response arrived), `ErrorCode` its code when it had one (`MERCHANT_API_UNAVAILABLE`, `INTERNAL_ERROR`), `Raw` its envelope. A 5xx classifies on the status, so an HTML or empty error page from an overloaded edge is still retryable. | The client already retried it. Retry later with the **same** idempotency key. |

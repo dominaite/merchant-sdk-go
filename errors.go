@@ -934,6 +934,10 @@ type TerminalPaymentError struct {
 	// Retryable reports whether retrying with the same idempotency key can
 	// succeed: TERMINAL_BUSY.
 	Retryable bool
+	// RetryWithNewKey reports that the request was cancelled and a new
+	// attempt needs a NEW idempotency key: TERMINAL_PAYMENT_DEVICE_OFFLINE and
+	// IDENTITY_UNAVAILABLE. The same key answers the cancelled request.
+	RetryWithNewKey bool
 	// Raw is the whole envelope the gateway sent, for fields not modelled above.
 	Raw json.RawMessage
 }
@@ -1017,7 +1021,8 @@ func newRefundError(status int, code, message string, raw json.RawMessage) *Refu
 
 func newTerminalPaymentError(status int, code, message string, raw json.RawMessage) *TerminalPaymentError {
 	retryable := code == TerminalPaymentErrorBusy
-	return &TerminalPaymentError{baseError: baseError{Message: message}, HTTPStatus: status, ErrorCode: code, Retryable: retryable, Raw: raw}
+	newKey := code == TerminalPaymentErrorDeviceOffline || code == TerminalPaymentErrorIdentityUnavailable
+	return &TerminalPaymentError{baseError: baseError{Message: message}, HTTPStatus: status, ErrorCode: code, Retryable: retryable, RetryWithNewKey: newKey, Raw: raw}
 }
 
 func newRevokeError(status int, code, message string, raw json.RawMessage) *RevokeError {

@@ -30,6 +30,8 @@
 - A 403 `TERMINAL_PAYMENTS_NOT_ENABLED` is an `*AuthError` with a message that says where to
   switch terminal payments on.
 - `examples/terminal-payment`.
+- `TerminalPayment.CancelReason` on a cancelled payment, and `TerminalPaymentError.RetryWithNewKey` for
+  `TERMINAL_PAYMENT_DEVICE_OFFLINE` and `IDENTITY_UNAVAILABLE`.
 
 ### Changed
 

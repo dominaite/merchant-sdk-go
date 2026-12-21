@@ -22,7 +22,7 @@
     "status is what the terminal reported. transaction is the payment record of the same sale. Only the read carries it: the create and its replay leave it out, so read the request to see it. It is absent until we linked the request to that record. transaction.id is the data.transactionId of the payment.succeeded or payment.failed webhook of this sale. The transaction list and the checkout status read serve online payments only, so they do not show this payment. transaction.status is one of the top-level statuses. The two can differ for a short time; for money the payment record wins.",
     "declined, expired and cancelled say that the terminal reported no charge or that no app took the request. They do not prove that the card was not charged. A declined request whose payment record shows a charge keeps declined, and its transaction shows the charge. An expired or cancelled request keeps its status even if the terminal charged the card anyway.",
     "Nulls are left out of the answer: a field below that is not required is absent when it has no value. result is present on approved, declined and unknown, and it is an empty object on an unknown that the terminal never reported.",
-    "When the app on the terminal cannot take the request (TERMINAL_PAYMENT_NO_DEVICE, TERMINAL_PAYMENT_MULTIPLE_DEVICES, TERMINAL_PAYMENT_DEVICE_OFFLINE, IDENTITY_UNAVAILABLE), the request is created and at once cancelled. The same key then answers 200 with that cancelled request. Fix the cause, then use a new key.",
+    "When the app on the terminal cannot take the request (TERMINAL_PAYMENT_NO_DEVICE, TERMINAL_PAYMENT_MULTIPLE_DEVICES, TERMINAL_PAYMENT_DEVICE_OFFLINE, IDENTITY_UNAVAILABLE), the request is created and at once cancelled. The same key then answers 200 with that cancelled request, and its cancelReason holds the code. Fix the cause, then use a new key. TERMINAL_PAYMENT_DEVICE_OFFLINE and IDENTITY_UNAVAILABLE have retryWithNewKey: the cause may be gone within seconds, so try again with a new key.",
     "payment.succeeded and payment.failed of a sale started here carry a terminalPayment object with this request's id, see webhookDataFields.",
     "While terminal payments are not switched on for the platform, the create answers 404. The read always works, so a request already made can still be read.",
     "To refund the sale, call the refund routes with the same terminal key and transaction.id as the payment id. Until the read shows transaction, they answer 404 PAYMENT_NOT_FOUND, like an unknown payment. A location-bound key refunds only the sales of its location."
@@ -80,9 +80,10 @@
     },
     {
       "code": "TERMINAL_PAYMENT_DEVICE_OFFLINE",
-      "description": "Create: the app on the terminal is not connected. The request was cancelled; the same key replays it. Use a new key once the app is online.",
+      "description": "Create: the app on the terminal has shown no sign of life for 2 minutes, so it is off, asleep or without network. The request was cancelled; the same key replays it. Try again with a NEW key: at once if the terminal was only woken up, otherwise after staff checked that it is on with the app open.",
       "httpStatus": 409,
       "retry": false,
+      "retryWithNewKey": true,
       "type": "business"
     },
     {
@@ -90,6 +91,7 @@
       "description": "Create: the terminal could not be reached on our side. The request was cancelled and no app can take it; the same key replays it. Try again with a new key.",
       "httpStatus": 503,
       "retry": false,
+      "retryWithNewKey": true,
       "type": "transient"
     },
     {
@@ -300,6 +302,12 @@
     {
       "description": "Always present when transaction is. ISO 8601 UTC, when the request was linked to the payment record.",
       "path": "transaction.linkedAt",
+      "required": false,
+      "type": "string"
+    },
+    {
+      "description": "Present on cancelled only: the code the create answered (TERMINAL_PAYMENT_NO_DEVICE, TERMINAL_PAYMENT_MULTIPLE_DEVICES, TERMINAL_PAYMENT_DEVICE_OFFLINE or IDENTITY_UNAVAILABLE).",
+      "path": "cancelReason",
       "required": false,
       "type": "string"
     }
