@@ -26,6 +26,7 @@ type wireContract struct {
 	ErrorCodes struct {
 		Storefront    []wireErrorCode `json:"storefront"`
 		Authorization []wireErrorCode `json:"authorization"`
+		Versioning    []wireErrorCode `json:"versioning"`
 	} `json:"errorCodes"`
 	WebhookEventCatalog    []string `json:"webhookEventCatalog"`
 	RecurringWebhookEvents []string `json:"recurringWebhookEvents"`
@@ -167,4 +168,21 @@ func TestWireContractStillListsThisSDK(t *testing.T) {
 		}
 	}
 	t.Fatalf("the gateway contract no longer lists go among its SDKs: %v", wire.SDKs)
+}
+
+func TestWireContractVersioningErrorCodes(t *testing.T) {
+	wire := loadWireContract(t)
+	var codes []string
+	for _, entry := range wire.ErrorCodes.Versioning {
+		codes = append(codes, entry.Code)
+		if entry.HTTPStatus != http.StatusBadRequest {
+			t.Errorf("%s: HTTP %d, want 400", entry.Code, entry.HTTPStatus)
+		}
+		if entry.Retry == nil || *entry.Retry {
+			t.Errorf("%s: retry = %v, want false", entry.Code, entry.Retry)
+		}
+	}
+	if !reflect.DeepEqual(VersioningErrorCodes, codes) {
+		t.Fatalf("VersioningErrorCodes drifted from the gateway contract\n  sdk:     %v\n  gateway: %v", VersioningErrorCodes, codes)
+	}
 }

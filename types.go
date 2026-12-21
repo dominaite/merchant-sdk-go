@@ -55,7 +55,26 @@ type CreateCheckoutSessionParams struct {
 	// payment succeeds; a declined first payment stores nothing. The card details
 	// themselves never reach you: you get an id, a brand and the last four digits.
 	// With VerifyOnly or AgreementID the card is always saved.
-	SaveCard bool `json:"saveCard,omitempty"`
+	//
+	// The field has three states. Build the pointer with Bool.
+	//
+	//   - nil: the field is not sent, and the checkout shows its own save-card
+	//     checkbox where it offers one.
+	//   - Bool(false): a one-off payment. The checkbox is hidden, so the payer
+	//     is never offered card saving.
+	//   - Bool(true): the cardholder agreed on your page. The checkbox is
+	//     pre-ticked and hidden.
+	SaveCard *bool `json:"saveCard,omitempty"`
+
+	// SkipPayerFields lists the payer fields the checkout widget must not ask
+	// for, even when you do not send them in Customer. Use the SkipPayerField
+	// constants. The gateway refuses any other value with a 400 INVALID_SELECTION
+	// *APIError; the SDK does not check the values. Email cannot be skipped on a
+	// card payment: send Customer.Email, or the widget asks for it. Fields you
+	// do send are hidden anyway, so list only the ones you do not have. With all
+	// seven listed and Customer.Email sent, the widget asks only for the card.
+	// Widget only: card fields never ask for these.
+	SkipPayerFields []SkipPayerField `json:"skipPayerFields,omitempty"`
 
 	// Integration picks how the payer enters the card: IntegrationWidget (the
 	// default when empty) or IntegrationFields, card fields in your own page.
@@ -112,6 +131,11 @@ type CreateCheckoutSessionParams struct {
 	// not model yet. Keys here are merged into the JSON body.
 	Extra map[string]any `json:"-"`
 }
+
+// Bool returns a pointer to v. Use it for optional bool fields such as
+// CreateCheckoutSessionParams.SaveCard, where nil, false and true each mean
+// something different.
+func Bool(v bool) *bool { return &v }
 
 // MarshalJSON emits the request body: the modelled fields in declaration order,
 // with Extra merged in. IdempotencyKey is excluded; it is a header, not a body
@@ -236,6 +260,20 @@ type CheckoutSession struct {
 	// Raw is the unparsed payload, for fields this struct does not model yet.
 	Raw json.RawMessage `json:"-"`
 }
+
+// SkipPayerField names a payer field the checkout widget can leave out.
+type SkipPayerField string
+
+// SkipPayerField values, in the contract's order.
+const (
+	SkipPayerFieldFirstName  SkipPayerField = "firstName"
+	SkipPayerFieldLastName   SkipPayerField = "lastName"
+	SkipPayerFieldPhone      SkipPayerField = "phone"
+	SkipPayerFieldAddress    SkipPayerField = "address"
+	SkipPayerFieldCity       SkipPayerField = "city"
+	SkipPayerFieldPostalCode SkipPayerField = "postalCode"
+	SkipPayerFieldState      SkipPayerField = "state"
+)
 
 // Integration is how the payer enters the card on a checkout session.
 type Integration string

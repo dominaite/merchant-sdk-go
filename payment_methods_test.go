@@ -54,7 +54,7 @@ func TestSaveCardIsSentInTheSessionBodyAndNowhereElse(t *testing.T) {
 	client := newTestClient(t, server.URL)
 
 	params := testParams()
-	params.SaveCard = true
+	params.SaveCard = Bool(true)
 	if _, err := client.CreateCheckoutSession(context.Background(), params); err != nil {
 		t.Fatalf("CreateCheckoutSession: %v", err)
 	}
@@ -84,10 +84,10 @@ func TestSaveCardIsSentInTheSessionBodyAndNowhereElse(t *testing.T) {
 	}
 }
 
-// A session without SaveCard must keep the exact vector body: the flag is
+// A session with SaveCard nil must keep the exact vector body: the flag is
 // omitted, not sent as false, so the signed bytes of every existing integration
 // do not move.
-func TestSaveCardFalseIsOmittedFromTheBody(t *testing.T) {
+func TestSaveCardNilIsOmittedFromTheBody(t *testing.T) {
 	server, calls := newTestServer(t, successReply())
 	client := newTestClient(t, server.URL)
 
@@ -96,6 +96,50 @@ func TestSaveCardFalseIsOmittedFromTheBody(t *testing.T) {
 	}
 	if got := calls()[0].Body; got != vector.Body {
 		t.Fatalf("body = %s, want %s", got, vector.Body)
+	}
+}
+
+func TestSkipPayerFieldsIsSentInOrderAndOmittedWhenUnset(t *testing.T) {
+	server, calls := newTestServer(t, successReply())
+	client := newTestClient(t, server.URL)
+
+	params := testParams()
+	params.SkipPayerFields = []SkipPayerField{SkipPayerFieldPhone, SkipPayerFieldFirstName, SkipPayerFieldState}
+	if _, err := client.CreateCheckoutSession(context.Background(), params); err != nil {
+		t.Fatalf("CreateCheckoutSession: %v", err)
+	}
+	if _, err := client.CreateCheckoutSession(context.Background(), testParams()); err != nil {
+		t.Fatalf("CreateCheckoutSession without the field: %v", err)
+	}
+
+	var body map[string]any
+	if err := json.Unmarshal([]byte(calls()[0].Body), &body); err != nil {
+		t.Fatalf("body is not JSON: %v", err)
+	}
+	got, ok := body["skipPayerFields"].([]any)
+	if !ok || len(got) != 3 || got[0] != "phone" || got[1] != "firstName" || got[2] != "state" {
+		t.Fatalf("skipPayerFields = %v, want [phone firstName state]", body["skipPayerFields"])
+	}
+	if got := calls()[1].Body; got != vector.Body {
+		t.Fatalf("body without the field = %s, want %s", got, vector.Body)
+	}
+}
+
+func TestSaveCardFalseReachesTheWire(t *testing.T) {
+	server, calls := newTestServer(t, successReply())
+	client := newTestClient(t, server.URL)
+
+	params := testParams()
+	params.SaveCard = Bool(false)
+	if _, err := client.CreateCheckoutSession(context.Background(), params); err != nil {
+		t.Fatalf("CreateCheckoutSession: %v", err)
+	}
+	var body map[string]any
+	if err := json.Unmarshal([]byte(calls()[0].Body), &body); err != nil {
+		t.Fatalf("body is not JSON: %v", err)
+	}
+	if v, present := body["saveCard"]; !present || v != false {
+		t.Fatalf("saveCard = %v (present %v), want false", v, present)
 	}
 }
 

@@ -1,9 +1,20 @@
 # Changelog
 
-## 0.8.0 (unreleased)
+## Unreleased
+
+### Breaking
+
+- `CreateCheckoutSessionParams.SaveCard` is now `*bool`, not `bool`. A new helper `Bool(v bool) *bool`
+  builds the pointer. Migrate `SaveCard: true` to `SaveCard: dominaite.Bool(true)`.
+- `false` is now sent. `dominaite.Bool(false)` puts `"saveCard": false` in the body: a one-off
+  payment, with the checkout's save-card checkbox hidden. `nil` still sends nothing, so the
+  checkout shows the checkbox. The `Extra["saveCard"] = false` workaround from 0.8.0 is no longer
+  needed. Remove it.
 
 ### Added
 
+- The SDK knows the error code `UNSUPPORTED_API_VERSION` (400, not retried), from contract
+  version 2026-10-17: `ErrorCodeUnsupportedAPIVersion` and the list `VersioningErrorCodes`.
 - Register payments (terminal payments): `CreateTerminalPayment`, `GetTerminalPayment` and
   `WaitForTerminalPayment`. They need a register key with the `terminal-payments` scope.
   `WaitForTerminalPayment` reads with the 25 second long poll until the status is final, and
@@ -25,6 +36,15 @@
 - Docs only: a terminal key refunds the terminal sales its own terminal payments started
   (through `Transaction.ID`), and `PAYMENT_NOT_FOUND` on a refund means no payment of the kind
   your key refunds. The old text said a payment made on a terminal cannot be refunded.
+
+## 0.8.0
+
+- `CreateCheckoutSessionParams.SkipPayerFields`: payer fields the checkout widget must not ask
+  for. New type `SkipPayerField` with seven constants (`SkipPayerFieldFirstName` and so on). The
+  gateway refuses any other value with 400 `INVALID_SELECTION`; the SDK does not check them.
+- The `SaveCard` docs now say that `true` hides the checkout's save-card checkbox. An explicit
+  `saveCard: false` (one-off payment, checkbox hidden) is sent with
+  `Extra["saveCard"] = false`. The `SaveCard` field itself does not change.
 
 ## 0.7.0
 

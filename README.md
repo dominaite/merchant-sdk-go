@@ -180,6 +180,9 @@ func main() {
 		},
 		Language: "bg",   // widget UI language
 		Theme:    "dark",
+		// Optional. Payer fields the widget must not ask for, even when you did not
+		// send them in Customer. Email cannot be skipped on a card payment.
+		SkipPayerFields: []dominaite.SkipPayerField{dominaite.SkipPayerFieldPhone},
 	})
 	if err != nil {
 		var refusal *dominaite.RefusalError
@@ -844,12 +847,18 @@ Browser events are for the payer's screen only. Mark the order paid only from th
 
 ## Stored payment methods (recurring)
 
-Set `SaveCard: true` when you create a session and, once that payment is approved, the gateway
+Set `SaveCard: dominaite.Bool(true)` when you create a session and, once that payment is approved, the gateway
 keeps the card on file. You never see the card number or the provider token: `GetStatus` returns a
 `StoredPaymentMethod` with an opaque `ID` (`pm_` + 32 hex characters), the `Brand`, the `Last4` and
 the expiry, and that `ID` is what you charge and revoke with. Store it against your customer. (The
 `PaymentMethod` field on the same status is something else: the string category of how the payer
 paid, `card`, `wallet` and so on. See [Status polling](#status-polling-fallback-and-the-reconciliation-sweep).)
+
+`SaveCard` is a `*bool` with three states. Build it with `dominaite.Bool`.
+
+- `nil` (not set): the checkout shows its own save-card checkbox where it offers one.
+- `dominaite.Bool(false)`: a one-off payment. The checkbox is hidden, so the payer is never offered card saving.
+- `dominaite.Bool(true)`: you assert that the cardholder agreed on your page. The checkbox is pre-ticked and hidden.
 
 Saving a card works on every account. We switch saved-card charges on per account: ask us. Until
 then, `ChargePaymentMethod` answers a 503 `*ChargeError` with `ErrorCode`
@@ -863,7 +872,7 @@ session, err := client.CreateCheckoutSession(ctx, dominaite.CreateCheckoutSessio
 	Amount:         2500,
 	Currency:       "EUR",
 	OrderReference: "sub-8817-first",
-	SaveCard:       true,
+	SaveCard:       dominaite.Bool(true),
 	IdempotencyKey: key,
 })
 // ... the payer completes the hosted checkout ...
@@ -1444,6 +1453,17 @@ for {
 A window, settlement window, status, limit or cursor that the API refuses is a 400 `*APIError`
 with `ErrorCode` `VALIDATION_ERROR`. `Raw` carries one `error.validationErrors` entry for each field.
 
+## Hiding payer fields
+
+`SkipPayerFields` lists the payer fields the hosted widget must not ask for, even when you do not
+send them in `Customer`: `SkipPayerFieldFirstName`, `SkipPayerFieldLastName`, `SkipPayerFieldPhone`,
+`SkipPayerFieldAddress`, `SkipPayerFieldCity`, `SkipPayerFieldPostalCode` and `SkipPayerFieldState`.
+The gateway refuses any other value with a 400 `INVALID_SELECTION` `*APIError`. The SDK does not
+check the values. Email cannot be skipped on a card payment: send `Customer.Email`, or the widget
+asks for it. Fields you do send are hidden anyway, so list only the ones you do not have. With all
+seven listed and `Customer.Email` sent, the widget asks only for the card. It applies to the widget
+only: card fields never ask for these.
+
 ## Fields the SDK does not model yet
 
 Every request struct with a body has an `Extra` map: `CreateCheckoutSessionParams`,
@@ -1501,7 +1521,11 @@ if errors.As(err, &chargeErr) {
 The code lists are exported for each route: `ChargeErrorCodes`, `SessionRefusalErrorCodes`,
 `RefundErrorCodes`, `TerminalPaymentErrorCodes`, `RecurringErrorCodes`, `WebhookErrorCodes`, and for each group of the gateway's contract,
 `AuthenticationErrorCodes`, `AuthorizationErrorCodes`, `IdempotencyErrorCodes`,
-`StorefrontErrorCodes`, `TransientErrorCodes` and `ValidationErrorCodes`.
+`StorefrontErrorCodes`, `TransientErrorCodes`, `ValidationErrorCodes` and `VersioningErrorCodes`.
+
+`UNSUPPORTED_API_VERSION` (`ErrorCodeUnsupportedAPIVersion`, HTTP 400, not retried) means a
+`Dominaite-Version` header named a version the API does not know. Nothing ran. `error.params` has
+`requested` and `supported`. The SDK does not send that header. It arrives as an `*APIError`.
 
 Refusal codes on `RefusalError.ErrorCode`, exported as `ErrorCode*` constants:
 
@@ -1631,7 +1655,7 @@ change. A patch release (0.6.0 to 0.6.1) does not. `CHANGELOG.md` lists every br
 and what to do about it.
 
 `go.mod` records the exact version you build with, so nothing moves until you ask. Upgrade on
-purpose with `go get github.com/dominaite/merchant-sdk-go@v0.7.0`, and read `CHANGELOG.md`
+purpose with `go get github.com/dominaite/merchant-sdk-go@v0.8.0`, and read `CHANGELOG.md`
 first. `go get -u` can take you to a new minor version, which can break your build.
 
 The SDK needs Go 1.21 or later. CI tests it on Go 1.21 and on the current stable Go.
