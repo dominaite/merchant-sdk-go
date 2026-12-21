@@ -104,9 +104,11 @@ type CreateTerminalPaymentParams struct {
 	// IdempotencyKey is required. Derive it from YOUR sale (the receipt or
 	// basket id) and its attempt number, never at random per call. A retry of
 	// the same attempt (network error, 5xx) sends the same key. A new attempt
-	// uses the next number. The same key with the same body answers the same
-	// payment and never starts a second one. A new key always starts a new
-	// payment. It travels in the header and in the signature, never in
+	// uses the next number. The exceptions are IDENTITY_UNAVAILABLE (503) and
+	// TERMINAL_PAYMENT_DEVICE_OFFLINE: the request was cancelled, so the next
+	// call needs a new key, the next attempt number. The same key with the same
+	// body answers the same payment and never starts a second one. A new key
+	// always starts a new payment. It travels in the header and in the signature, never in
 	// the body. 1 to 100 visible ASCII characters.
 	IdempotencyKey string `json:"-"`
 
